@@ -82,7 +82,7 @@ public class DemoResetService {
             compartments.add(seed(userId, patientId, rx));
         }
 
-        int scheduleVersion = repository.bumpScheduleAndResetSettings(deviceId);
+        int scheduleVersion = repository.resetDeviceSettings(deviceId);
         int warnings = repository.countLatestInteractionFindings(patientId);
         log.info("시연 데이터 초기화 완료: patientId={}, scheduleVersion={}, interactionWarnings={}",
                 patientId, scheduleVersion, warnings);
