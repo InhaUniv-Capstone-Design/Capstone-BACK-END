@@ -143,7 +143,13 @@ public enum ErrorCode {
 
     // --- 알림 ---
     NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 알림입니다."),
-    INVALID_NOTIFICATION_SETTING(HttpStatus.BAD_REQUEST, "알림 설정 요청이 올바르지 않습니다.");
+    INVALID_NOTIFICATION_SETTING(HttpStatus.BAD_REQUEST, "알림 설정 요청이 올바르지 않습니다."),
+
+    // --- 시연 데이터 초기화 (부스 시연용, 기본 꺼짐). 앱은 DEMO_RESET_ 으로 시작하는 코드의 message를 그대로 보여준다 ---
+    /** 기능이 꺼져 있거나, 허용 목록에 없는 계정·복약자. 어느 쪽인지 구분해서 알려주지 않는다 */
+    DEMO_RESET_NOT_ALLOWED(HttpStatus.FORBIDDEN, "이 계정에서는 시연 데이터 초기화를 사용할 수 없습니다."),
+    DEMO_RESET_DEVICE_REQUIRED(HttpStatus.CONFLICT, "약통이 등록되어 있어야 시연 데이터를 초기화할 수 있습니다."),
+    DEMO_RESET_IN_PROGRESS(HttpStatus.CONFLICT, "시연 데이터 초기화가 이미 진행 중입니다. 잠시 후 다시 시도해주세요.");
 
     private final HttpStatus status;
     private final String defaultMessage;

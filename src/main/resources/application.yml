@@ -97,3 +97,11 @@ push:
     ttl-seconds: 3600              # 기기가 꺼져 있을 때 FCM이 푸시를 보관하는 시간 (60초 ~ 4주). 오래된 복약 알림은 혼란스러워서 짧게
     connect-timeout-ms: 3000
     read-timeout-ms: 10000
+
+
+# 부스 시연용 데이터 초기화 (기본 꺼짐). 켜려면 DEMO_RESET_ENABLED=true 와 허용 계정·복약자 번호가 모두 필요하다. 운영에서는 켜지 않는다.
+demo-reset:
+  enabled: ${DEMO_RESET_ENABLED:false}
+  allowed-user-ids: ${DEMO_RESET_ALLOWED_USER_IDS:}
+  allowed-patient-ids: ${DEMO_RESET_ALLOWED_PATIENT_IDS:}
+  start-date: ${DEMO_RESET_START_DATE:2026-12-08}
