@@ -59,16 +59,13 @@ public class DemoResetRepository {
     }
 
     /**
-     * 약통이 새 일정을 받게 일정 버전을 올리고 부저·LED 설정을 켠 상태로 되돌린다.
-     * 등록·시리얼·비밀값·연결 상태 컬럼은 건드리지 않는다. 올린 뒤의 일정 버전을 돌려준다.
+     * 부저·LED 설정을 켠 상태로 되돌린다. 일정 버전(schedule_version)은 올리지 않는다 -
+     * 중계 서버가 DB의 일정이 바뀐 것을 보고 직접 버전을 올려 약통에 보낸다 (여기서 또 올리면 이중으로 올라간다).
+     * 등록·시리얼·비밀값·연결 상태 컬럼은 건드리지 않는다. 현재 일정 버전을 돌려준다 (중계 서버가 올리기 전의 값일 수 있다).
      */
-    public int bumpScheduleAndResetSettings(Long deviceId) {
-        Integer v = jdbc.queryForObject("""
-                UPDATE device
-                   SET schedule_version = schedule_version + 1, buzzer_enabled = TRUE, led_enabled = TRUE
-                 WHERE device_id = ?
-                RETURNING schedule_version
-                """, Integer.class, deviceId);
+    public int resetDeviceSettings(Long deviceId) {
+        jdbc.update("UPDATE device SET buzzer_enabled = TRUE, led_enabled = TRUE WHERE device_id = ?", deviceId);
+        Integer v = jdbc.queryForObject("SELECT schedule_version FROM device WHERE device_id = ?", Integer.class, deviceId);
         return v == null ? 0 : v;
     }
 
