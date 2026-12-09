@@ -125,7 +125,8 @@ public class DemoResetService {
         scheduleSettingService.put(userId, created.prescriptionId(),
                 DemoRequestFactory.create(ScheduleSettingRequest.class, "settings", times));
 
-        compartmentService.assign(userId, created.prescriptionId(), rx.compartmentNo(), null);
+        compartmentService.assign(userId, created.prescriptionId(), rx.compartmentNo(),
+                DemoDataPlan.LOADED_POUCHES_PER_COMPARTMENT);
 
         List<DemoResetResponse.MedicationInfo> infos = new ArrayList<>();
         for (int i = 0; i < rx.medications().size(); i++) {

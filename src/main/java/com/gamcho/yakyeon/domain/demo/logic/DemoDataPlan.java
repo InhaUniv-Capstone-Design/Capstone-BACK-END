@@ -21,6 +21,8 @@ import java.util.Map;
 public final class DemoDataPlan {
 
     public static final int TOTAL_DAYS = 11;
+    /** 칸마다 넣어 두는 약봉지 수. 시연 중 "약을 다 꺼냈다"가 뜨지 않게 넉넉하게 잡는다 (초기화할 때마다 이 값으로 돌아온다) */
+    public static final int LOADED_POUCHES_PER_COMPARTMENT = 1000;
     public static final String NOTICE =
             "시연용 가상 데이터입니다. 실제 처방이나 복용 지침이 아닙니다.";
 
