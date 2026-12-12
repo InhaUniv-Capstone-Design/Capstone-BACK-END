@@ -1,11 +1,14 @@
 package com.gamcho.yakyeon.domain.demo.repository;
 
+import com.gamcho.yakyeon.domain.demo.logic.DemoHistoryRules;
 import com.gamcho.yakyeon.domain.demo.logic.DemoResetRules;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 시연 초기화 전용 SQL. 모든 문장이 patient_id(또는 그 약통의 device_id)로 범위가 정해져 있고, 다른 복약자의 행은 건드리지 않는다.
@@ -59,14 +62,53 @@ public class DemoResetRepository {
     }
 
     /**
-     * 부저·LED 설정을 켠 상태로 되돌린다. 일정 버전(schedule_version)은 올리지 않는다 -
+     * 약통 설정을 시연 기본값으로 되돌린다: 부저 알람은 꺼짐, LED는 켜짐. 일정 버전(schedule_version)은 올리지 않는다 -
      * 중계 서버가 DB의 일정이 바뀐 것을 보고 직접 버전을 올려 약통에 보낸다 (여기서 또 올리면 이중으로 올라간다).
      * 등록·시리얼·비밀값·연결 상태 컬럼은 건드리지 않는다. 현재 일정 버전을 돌려준다 (중계 서버가 올리기 전의 값일 수 있다).
      */
     public int resetDeviceSettings(Long deviceId) {
-        jdbc.update("UPDATE device SET buzzer_enabled = TRUE, led_enabled = TRUE WHERE device_id = ?", deviceId);
+        jdbc.update("UPDATE device SET buzzer_enabled = FALSE, led_enabled = TRUE WHERE device_id = ?", deviceId);
         Integer v = jdbc.queryForObject("SELECT schedule_version FROM device WHERE device_id = ?", Integer.class, deviceId);
         return v == null ? 0 : v;
+    }
+
+    /** 처방의 현재 복용 시각 설정 번호 (시간대 이름 → 번호) */
+    public Map<String, Long> findCurrentSettingIds(Long prescriptionId) {
+        Map<String, Long> result = new HashMap<>();
+        jdbc.query("SELECT timing_slot, schedule_setting_id FROM schedule_setting WHERE prescription_id = ? AND effective_to IS NULL",
+                rs -> {
+                    result.put(rs.getString(1), rs.getLong(2));
+                }, prescriptionId);
+        return result;
+    }
+
+    /**
+     * 복약 기록(판정이 끝난 복용 예정)을 넣는다. 같은 처방·같은 시각의 예정이 이미 있는데 아직 판정 전이면 판정 결과로 바꾸고,
+     * 이미 판정된 것은 건드리지 않는다.
+     */
+    public void upsertDecidedDoses(Long patientId, Long prescriptionId, Long decidedByUserId,
+                                   Map<String, Long> settingIds, List<DemoHistoryRules.Dose> doses) {
+        String sql = """
+                INSERT INTO scheduled_dose
+                  (patient_id, prescription_id, schedule_setting_id, timing_slot, scheduled_at, normal_until, close_at,
+                   status, decided_at, decision_source, decided_by_user_id, taken_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS BIGINT), CAST(? AS TIMESTAMPTZ))
+                ON CONFLICT (prescription_id, scheduled_at) DO UPDATE
+                   SET status = EXCLUDED.status, decided_at = EXCLUDED.decided_at,
+                       decision_source = EXCLUDED.decision_source, decided_by_user_id = EXCLUDED.decided_by_user_id,
+                       taken_at = EXCLUDED.taken_at
+                 WHERE scheduled_dose.status = 'PENDING'
+                """;
+        for (DemoHistoryRules.Dose d : doses) {
+            Long settingId = settingIds.get(d.slot().name());
+            if (settingId == null) {
+                throw new IllegalStateException("복용 시각 설정이 없는 시간대의 기록을 만들 수 없습니다: " + d.slot());
+            }
+            boolean manual = DemoHistoryRules.MANUAL.equals(d.decisionSource());
+            jdbc.update(sql, patientId, prescriptionId, settingId, d.slot().name(), d.scheduledAt(), d.normalUntil(),
+                    d.closeAt(), d.status(), d.decidedAt(), d.decisionSource(),
+                    manual ? decidedByUserId : null, d.takenAt());
+        }
     }
 
     /** 방금 한 병용금기 검사에서 나온 병용금기 건수 */
