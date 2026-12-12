@@ -6,7 +6,9 @@ import com.gamcho.yakyeon.domain.account.access.AccessAction;
 import com.gamcho.yakyeon.domain.account.access.PatientAccessGuard;
 import com.gamcho.yakyeon.domain.demo.dto.DemoResetAvailabilityResponse;
 import com.gamcho.yakyeon.domain.demo.dto.DemoResetResponse;
+import com.gamcho.yakyeon.common.util.ApiTime;
 import com.gamcho.yakyeon.domain.demo.logic.DemoDataPlan;
+import com.gamcho.yakyeon.domain.demo.logic.DemoHistoryRules;
 import com.gamcho.yakyeon.domain.demo.repository.DemoResetRepository;
 import com.gamcho.yakyeon.domain.device.service.CompartmentService;
 import com.gamcho.yakyeon.domain.drug.entity.Drug;
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,8 +81,10 @@ public class DemoResetService {
         repository.wipePatientMedicationData(patientId, deviceId);
 
         List<DemoResetResponse.CompartmentInfo> compartments = new ArrayList<>();
-        for (DemoDataPlan.Rx rx : DemoDataPlan.build(properties.startDate())) {
-            compartments.add(seed(userId, patientId, rx));
+        OffsetDateTime now = OffsetDateTime.now(ApiTime.SERVICE_ZONE);
+        List<DemoDataPlan.Rx> plan = DemoDataPlan.build(properties.startDate());
+        for (int i = 0; i < plan.size(); i++) {
+            compartments.add(seed(userId, patientId, plan.get(i), i, now));
         }
 
         int scheduleVersion = repository.resetDeviceSettings(deviceId);
@@ -92,15 +97,19 @@ public class DemoResetService {
     }
 
     /** 처방 1건(= 칸 1개)을 등록하고, 복용 시각을 정하고, 칸에 배정한다 */
-    private DemoResetResponse.CompartmentInfo seed(Long userId, Long patientId, DemoDataPlan.Rx rx) {
+    private DemoResetResponse.CompartmentInfo seed(Long userId, Long patientId, DemoDataPlan.Rx rx, int rxIndex,
+                                                   OffsetDateTime now) {
         List<MedicationItem> items = new ArrayList<>();
         List<Boolean> matched = new ArrayList<>();
+        List<String> names = new ArrayList<>();
         for (DemoDataPlan.Med med : rx.medications()) {
             Drug drug = findDrug(med);
             matched.add(drug != null);
+            String name = drug != null && med.useDbName() ? drug.getProductName() : med.displayName();
+            names.add(name);
             items.add(DemoRequestFactory.create(MedicationItem.class,
                     "drugId", drug != null ? drug.getDrugId() : null,
-                    "inputName", med.displayName(),
+                    "inputName", name,
                     "dosePerIntake", BigDecimal.ONE,
                     "prn", Boolean.FALSE,
                     "timesPerDay", (short) med.slots().size(),
@@ -125,31 +134,39 @@ public class DemoResetService {
         scheduleSettingService.put(userId, created.prescriptionId(),
                 DemoRequestFactory.create(ScheduleSettingRequest.class, "settings", times));
 
+        // 이미 지난 복용 예정에 복약 기록을 채우고, 오늘 아침 복용분은 복용 완료로 둔다
+        repository.upsertDecidedDoses(patientId, created.prescriptionId(), userId,
+                repository.findCurrentSettingIds(created.prescriptionId()),
+                DemoHistoryRules.build(rxIndex, rx, now, ApiTime.SERVICE_ZONE));
+
         compartmentService.assign(userId, created.prescriptionId(), rx.compartmentNo(),
                 DemoDataPlan.LOADED_POUCHES_PER_COMPARTMENT);
 
         List<DemoResetResponse.MedicationInfo> infos = new ArrayList<>();
         for (int i = 0; i < rx.medications().size(); i++) {
             infos.add(new DemoResetResponse.MedicationInfo(created.medicationIds().get(i),
-                    rx.medications().get(i).displayName(), matched.get(i)));
+                    names.get(i), matched.get(i)));
         }
         return new DemoResetResponse.CompartmentInfo(rx.compartmentNo(), created.prescriptionId(), infos);
     }
 
-    /** 약물 DB에서 제품명 일부로 찾고, 업체명이 맞는 것을 우선한다. 못 찾으면 null (직접 입력한 약으로 등록되고 matched=false로 알린다) */
+    /** 약물 DB에서 제품명 일부로 찾고(키워드를 앞에서부터 시도), 업체명이 맞는 것을 우선한다. 못 찾으면 null (직접 입력한 약으로 등록되고 matched=false로 알린다) */
     private Drug findDrug(DemoDataPlan.Med med) {
-        List<Drug> found = drugRepository.searchByName("%" + escapeLike(med.searchKeyword()) + "%",
-                escapeLike(med.searchKeyword()) + "%", 20);
-        if (found.isEmpty()) {
-            log.warn("시연 데이터: 약물 DB에서 '{}'을(를) 찾지 못해 직접 입력으로 등록합니다.", med.searchKeyword());
-            return null;
-        }
-        for (Drug d : found) {
-            if (d.getManufacturer() != null && d.getManufacturer().contains(med.manufacturer())) {
-                return d;
+        for (String keyword : med.searchKeywords()) {
+            List<Drug> found = drugRepository.searchByName("%" + escapeLike(keyword) + "%", escapeLike(keyword) + "%", 20);
+            if (found.isEmpty()) {
+                continue;
             }
+            for (Drug d : found) {
+                if (!med.manufacturer().isEmpty() && d.getManufacturer() != null
+                        && d.getManufacturer().contains(med.manufacturer())) {
+                    return d;
+                }
+            }
+            return found.get(0);
         }
-        return found.get(0);
+        log.warn("시연 데이터: 약물 DB에서 {}을(를) 찾지 못해 직접 입력으로 등록합니다.", med.searchKeywords());
+        return null;
     }
 
     private static String escapeLike(String s) {

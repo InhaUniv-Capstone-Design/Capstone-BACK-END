@@ -76,4 +76,17 @@ class DemoDataPlanTest {
             assertThat(rx.doseTimes().get(TimingSlot.DINNER)).isEqualTo(LocalTime.of(18, 30));
         }
     }
+
+    @Test
+    @DisplayName("점심 약은 B칸에만 있고 점심 복용 시각은 13:00")
+    void lunchMedicationInCompartmentB() {
+        List<DemoDataPlan.Rx> plan = DemoDataPlan.build(START);
+        assertThat(plan.get(0).doseTimes()).doesNotContainKey(TimingSlot.LUNCH);
+        assertThat(plan.get(1).doseTimes().get(TimingSlot.LUNCH)).isEqualTo(LocalTime.of(13, 0));
+        List<DemoDataPlan.Med> lunch = plan.get(1).medications().stream()
+                .filter(m -> m.slots().contains(TimingSlot.LUNCH)).toList();
+        assertThat(lunch).hasSize(1);
+        assertThat(lunch.get(0).totalDays()).isEqualTo(DemoDataPlan.TOTAL_DAYS);
+        assertThat(lunch.get(0).searchKeywords()).isNotEmpty();
+    }
 }
